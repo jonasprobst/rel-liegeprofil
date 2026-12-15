@@ -25,6 +25,9 @@ Everything runs in the browser: the Excel file is never uploaded anywhere.
 - **Minimum bar width**: lying episodes are often under a minute, which would be thinner than a
   pixel on a 24-hour axis, so bars are drawn at least this wide. Hover a bar to see its exact
   start, end and duration.
+- **Label episodes shorter than … min**: episodes shorter than this get their duration written
+  next to the bar (e.g. `49 s`, `1:17 min`); longer episodes are drawn without a label. Bars
+  that touch on screen share one label (`36 s + 1:00 min`). Default 10 min; 0 hides all labels.
 - **Show dates next to weekdays**.
 - **Shade times without recording**: hatched grey areas before the first record, after the last
   record and during logger breaks (read from the *Summary* register), so “no bar” and

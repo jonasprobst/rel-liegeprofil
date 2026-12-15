@@ -88,16 +88,17 @@ footer a { color:var(--acc); }
       </label>
       <label>Bar colour <input id="color" type="color" value="#3f7f87"></label>
       <label>Minimum bar width <input id="minw" type="number" min="0" max="20" step="1" value="4" style="width:56px"> px</label>
+      <label>Label episodes shorter than <input id="labelmin" type="number" min="0" step="1" value="10" style="width:64px"> min with their duration</label>
     </div>
     <div class="row">
       <label><input id="showdates" type="checkbox" checked> Show dates next to weekdays</label>
       <label><input id="shownorec" type="checkbox" checked> Shade times without recording (before start, after end, logger breaks)</label>
     </div>
-    <p class="muted" style="font-size:12.5px;margin:6px 0 0">Lying episodes are often under a minute, which would be thinner than a pixel on a 24-hour axis. Bars are therefore drawn at least the minimum width; hover a bar to see its exact times.</p>
+    <p class="muted" style="font-size:12.5px;margin:6px 0 0">Lying episodes are often under a minute, which would be thinner than a pixel on a 24-hour axis. Bars are therefore drawn at least the minimum width; hover a bar to see its exact times. Episodes shorter than the label limit get their duration written next to the bar; longer ones are drawn without a label. Set the limit to 0 to hide all labels.</p>
   </details>
 </main>
 
-<footer>Liegeprofil <span>v1.0.0</span> · <a href="README.md" target="_blank" rel="noopener">help</a></footer>
+<footer>Liegeprofil <span>v1.1.0</span> · <a href="README.md" target="_blank" rel="noopener">help</a></footer>
 
 <script>
 'use strict';
@@ -119,7 +120,7 @@ const L = {
 
 // ---------- state & settings ----------
 const S = { wb: null, base: '', meta: null, titleEdited: false, svg: '' };
-const PREF_KEYS = ['lang', 'color', 'minw', 'showdates', 'shownorec'];
+const PREF_KEYS = ['lang', 'color', 'minw', 'labelmin', 'showdates', 'shownorec'];
 function loadPrefs() {
   try {
     const p = JSON.parse(localStorage.getItem('lyingplot') || '{}');
@@ -150,6 +151,12 @@ const p2 = n => String(n).padStart(2, '0');
 const fmtDay = s => { const d = toDate(s); return `${p2(d.getUTCDate())}.${p2(d.getUTCMonth() + 1)}.`; };
 const fmtTime = s => { const d = toDate(s); return `${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}:${p2(d.getUTCSeconds())}`; };
 const fmtDT = s => { const d = toDate(s); return `${fmtDay(s)}${d.getUTCFullYear()} ${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}`; };
+function fmtShort(days) {
+  const t = Math.round(days * 86400);
+  if (t < 60) return `${t} s`;
+  if (t < 3600) return `${Math.floor(t / 60)}:${p2(t % 60)} min`;
+  return `${Math.floor(t / 3600)}:${p2(Math.floor(t % 3600 / 60))} h`;
+}
 function fmtDur(days) {
   const t = Math.round(days * 86400), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60;
   return h ? `${h} h ${p2(m)} min` : m ? `${m} min ${p2(s)} s` : `${s} s`;
@@ -264,13 +271,43 @@ function buildSVG(eps, meta, opt) {
   });
   // bars
   const bh = rowH * 0.5;
+  const main = new Map(); // longest day segment of each episode carries its label
+  for (const b of bars) { const m = main.get(b.ep); if (!m || b.b - b.a > m.b - m.a) main.set(b.ep, b); }
+  const boxes = days.map(() => []), labels = [];
   for (const b of bars) {
     const i = b.day - d0;
     let x = X(b.a), w = X(b.b) - x;
     if (w < opt.minw) { x -= (opt.minw - w) / 2; w = opt.minw; }
     x = Math.max(ml, Math.min(x, ml + pw - w));
-    const ep = b.ep, tip = `${ep.label !== '' && ep.label != null ? 'Phase ' + ep.label + ': ' : ''}${fmtDay(ep.start)} ${fmtTime(ep.start)}–${fmtTime(ep.end)} (${fmtDur(ep.end - ep.start)})`;
-    o.push(`<rect x="${x.toFixed(2)}" y="${(rowY(i) + (rowH - bh) / 2).toFixed(2)}" width="${w.toFixed(2)}" height="${bh}" fill="${opt.color}"><title>${esc(tip)}</title></rect>`);
+    const y = rowY(i) + (rowH - bh) / 2;
+    const ep = b.ep, dur = ep.end - ep.start;
+    const tip = `${ep.label !== '' && ep.label != null ? 'Phase ' + ep.label + ': ' : ''}${fmtDay(ep.start)} ${fmtTime(ep.start)}–${fmtTime(ep.end)} (${fmtDur(dur)})`;
+    o.push(`<rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${w.toFixed(2)}" height="${bh}" fill="${opt.color}"><title>${esc(tip)}</title></rect>`);
+    boxes[i].push([x, x + w, y, y + bh]);
+    if (opt.labelMin > 0 && dur * 1440 < opt.labelMin && main.get(ep) === b) labels.push({ i, x, w, y, text: fmtShort(dur) });
+  }
+  // duration labels: right of the bar, else left, above or below, whichever does not collide
+  const fs = 12, hit = (a, b) => a[0] < b[1] && b[0] < a[1] && a[2] < b[3] && b[2] < a[3];
+  // bars that touch on screen share one label, e.g. "36 s + 1:00 min"
+  labels.sort((a, b) => a.i - b.i || a.x - b.x);
+  const merged = [];
+  for (const l of labels) {
+    const p = merged[merged.length - 1];
+    if (p && p.i === l.i && l.x <= p.x + p.w + 1) { p.text += ' + ' + l.text; p.w = Math.max(p.x + p.w, l.x + l.w) - p.x; }
+    else merged.push({ ...l });
+  }
+  for (const l of merged) {
+    const tw = l.text.length * fs * 0.56, mid = l.y + bh / 2, cx = l.x + l.w / 2;
+    const cands = [
+      [l.x + l.w + 3, mid + 4, 'start', [l.x + l.w + 3, l.x + l.w + 3 + tw, mid - 6, mid + 5]],
+      [l.x - 3, mid + 4, 'end', [l.x - 3 - tw, l.x - 3, mid - 6, mid + 5]],
+      [cx, l.y - 2, 'middle', [cx - tw / 2, cx + tw / 2, l.y - 11, l.y - 1]],
+      [cx, l.y + bh + 10, 'middle', [cx - tw / 2, cx + tw / 2, l.y + bh + 1, l.y + bh + 11]],
+    ].filter(c => c[3][0] >= ml + 1 && c[3][1] <= ml + pw - 1);
+    const pick = cands.find(c => !boxes[l.i].some(b => hit(b, c[3]))) || cands[0];
+    if (!pick) continue;
+    boxes[l.i].push(pick[3]);
+    o.push(`<text x="${pick[0].toFixed(1)}" y="${pick[1].toFixed(1)}" text-anchor="${pick[2]}" font-size="${fs}" fill="#333">${esc(l.text)}</text>`);
   }
   // frame
   o.push(`<rect x="${ml}" y="${mt}" width="${pw}" height="${ph}" fill="none" stroke="#111" stroke-width="1.2"/>`);
@@ -292,6 +329,7 @@ function buildSVG(eps, meta, opt) {
 function opts() {
   return {
     lang: $('lang').value, color: $('color').value, minw: Math.max(0, +$('minw').value || 0),
+    labelMin: Math.max(0, +$('labelmin').value || 0),
     dates: $('showdates').checked, norec: $('shownorec').checked, title: $('title').value,
   };
 }
