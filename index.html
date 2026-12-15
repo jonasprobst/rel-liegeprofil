@@ -89,16 +89,17 @@ footer a { color:var(--acc); }
       <label>Bar colour <input id="color" type="color" value="#3f7f87"></label>
       <label>Minimum bar width <input id="minw" type="number" min="0" max="20" step="1" value="4" style="width:56px"> px</label>
       <label>Label episodes shorter than <input id="labelmin" type="number" min="0" step="1" value="10" style="width:64px"> min with their duration</label>
+      <label>Merge episodes with breaks up to <input id="mergegap" type="number" min="0" step="1" value="30" style="width:64px"> s into one event</label>
     </div>
     <div class="row">
       <label><input id="showdates" type="checkbox" checked> Show dates next to weekdays</label>
       <label><input id="shownorec" type="checkbox" checked> Shade times without recording (before start, after end, logger breaks)</label>
     </div>
-    <p class="muted" style="font-size:12.5px;margin:6px 0 0">Lying episodes are often under a minute, which would be thinner than a pixel on a 24-hour axis. Bars are therefore drawn at least the minimum width; hover a bar to see its exact times. Episodes shorter than the label limit get their duration written next to the bar; longer ones are drawn without a label. Set the limit to 0 to hide all labels.</p>
+    <p class="muted" style="font-size:12.5px;margin:6px 0 0">Lying episodes are often under a minute, which would be thinner than a pixel on a 24-hour axis. Bars are therefore drawn at least the minimum width; hover a bar to see its exact times. Episodes shorter than the label limit get their duration written next to the bar; longer ones are drawn without a label. Set the limit to 0 to hide all labels. Episodes separated by a break no longer than the merge limit are treated as one event, from the start of the first to the end of the last (set it to 0 to keep every episode separate).</p>
   </details>
 </main>
 
-<footer>Liegeprofil <span>v1.1.0</span> · <a href="README.md" target="_blank" rel="noopener">help</a></footer>
+<footer>Liegeprofil <span>v1.2.0</span> · <a href="README.md" target="_blank" rel="noopener">help</a></footer>
 
 <script>
 'use strict';
@@ -120,7 +121,7 @@ const L = {
 
 // ---------- state & settings ----------
 const S = { wb: null, base: '', meta: null, titleEdited: false, svg: '' };
-const PREF_KEYS = ['lang', 'color', 'minw', 'labelmin', 'showdates', 'shownorec'];
+const PREF_KEYS = ['lang', 'color', 'minw', 'labelmin', 'mergegap', 'showdates', 'shownorec'];
 function loadPrefs() {
   try {
     const p = JSON.parse(localStorage.getItem('lyingplot') || '{}');
@@ -214,6 +215,19 @@ function extractEpisodes(ws) {
   return null;
 }
 
+// Episodes whose break is at most gapSec seconds become one event spanning all of them.
+function mergeEpisodes(eps, gapSec) {
+  const out = [];
+  for (const e of [...eps].sort((a, b) => a.start - b.start)) {
+    const p = out[out.length - 1];
+    if (p && (e.start - p.end) * 86400 <= gapSec + 1e-6) {
+      p.end = Math.max(p.end, e.end); p.n++; p.lying += e.end - e.start;
+      if (e.label !== '' && e.label != null) p.label = p.label === '' || p.label == null ? String(e.label) : `${p.label}+${e.label}`;
+    } else out.push({ ...e, n: 1, lying: e.end - e.start });
+  }
+  return out;
+}
+
 // ---------- plotting ----------
 function splitByDay(a, b, out, extra) {
   let d = Math.floor(a);
@@ -281,7 +295,7 @@ function buildSVG(eps, meta, opt) {
     x = Math.max(ml, Math.min(x, ml + pw - w));
     const y = rowY(i) + (rowH - bh) / 2;
     const ep = b.ep, dur = ep.end - ep.start;
-    const tip = `${ep.label !== '' && ep.label != null ? 'Phase ' + ep.label + ': ' : ''}${fmtDay(ep.start)} ${fmtTime(ep.start)}–${fmtTime(ep.end)} (${fmtDur(dur)})`;
+    const tip = `${ep.label !== '' && ep.label != null ? (ep.n > 1 ? 'Phases ' : 'Phase ') + ep.label + ': ' : ''}${fmtDay(ep.start)} ${fmtTime(ep.start)}–${fmtTime(ep.end)} (${fmtDur(dur)}${ep.n > 1 ? `, ${ep.n} episodes merged` : ''})`;
     o.push(`<rect x="${x.toFixed(2)}" y="${y.toFixed(2)}" width="${w.toFixed(2)}" height="${bh}" fill="${opt.color}"><title>${esc(tip)}</title></rect>`);
     boxes[i].push([x, x + w, y, y + bh]);
     if (opt.labelMin > 0 && dur * 1440 < opt.labelMin && main.get(ep) === b) labels.push({ i, x, w, y, text: fmtShort(dur) });
@@ -330,6 +344,7 @@ function opts() {
   return {
     lang: $('lang').value, color: $('color').value, minw: Math.max(0, +$('minw').value || 0),
     labelMin: Math.max(0, +$('labelmin').value || 0),
+    mergeGap: Math.max(0, +$('mergegap').value || 0),
     dates: $('showdates').checked, norec: $('shownorec').checked, title: $('title').value,
   };
 }
@@ -352,12 +367,15 @@ function render() {
   if (!eps) { showMsg(`The register “${sheet}” has no “start”/“end” columns (or “timestamp”/“phase”), so there is nothing to plot. Choose another register.`); return; }
   if (!eps.length && !Number.isFinite(S.meta.first)) { showMsg(`The register “${sheet}” contains no episodes.`); return; }
   showMsg(eps.length ? '' : `The register “${sheet}” contains no episodes. The recording period is shown empty.`);
-  const r = buildSVG(eps, S.meta, opts());
+  const o = opts(), ev = mergeEpisodes(eps, o.mergeGap);
+  const r = buildSVG(ev, S.meta, o);
   S.svg = r.svg;
   $('plotwrap').innerHTML = r.svg;
   $('dlpng').disabled = $('dlsvg').disabled = false;
   const tot = eps.reduce((a, e) => a + (e.end - e.start), 0);
-  const parts = [`${eps.length} episode${eps.length === 1 ? '' : 's'}`, `total ${fmtDur(tot)}`];
+  const parts = [`${eps.length} episode${eps.length === 1 ? '' : 's'}`];
+  if (ev.length !== eps.length) parts[0] += ` (${ev.length} event${ev.length === 1 ? '' : 's'} after merging breaks ≤ ${o.mergeGap} s)`;
+  parts.push(`total lying ${fmtDur(tot)}`);
   if (Number.isFinite(S.meta.first) && Number.isFinite(S.meta.last)) parts.push(`recording ${fmtDT(S.meta.first)} – ${fmtDT(S.meta.last)}`);
   if (S.meta.breaks.length) parts.push(`${S.meta.breaks.length} logger break${S.meta.breaks.length === 1 ? '' : 's'}`);
   $('stats').textContent = parts.join(' · ');

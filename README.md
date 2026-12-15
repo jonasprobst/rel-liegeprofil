@@ -28,6 +28,11 @@ Everything runs in the browser: the Excel file is never uploaded anywhere.
 - **Label episodes shorter than … min**: episodes shorter than this get their duration written
   next to the bar (e.g. `49 s`, `1:17 min`); longer episodes are drawn without a label. Bars
   that touch on screen share one label (`36 s + 1:00 min`). Default 10 min; 0 hides all labels.
+- **Merge episodes with breaks up to … s**: episodes separated by a break no longer than this
+  (default 30 s) are treated as one event, from the start of the first to the end of the last,
+  so the bar and its label include the short break. The hover text lists the merged phases
+  (e.g. `Phases 4+5`). Set it to 0 to keep every episode separate. The total lying time under
+  the plot always counts the episodes themselves, without the breaks.
 - **Show dates next to weekdays**.
 - **Shade times without recording**: hatched grey areas before the first record, after the last
   record and during logger breaks (read from the *Summary* register), so “no bar” and
