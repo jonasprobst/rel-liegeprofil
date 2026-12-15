@@ -1,0 +1,391 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Liegeprofil</title>
+<script src="https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"></script>
+<style>
+:root { --bg:#fafaf8; --panel:#fff; --ink:#1f2328; --mute:#6b7280; --line:#e5e7eb; --acc:#2563eb; }
+* { box-sizing: border-box; }
+body { margin:0; font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; background:var(--bg); color:var(--ink); }
+header { display:flex; flex-wrap:wrap; gap:12px; align-items:center; padding:12px 16px; border-bottom:1px solid var(--line); background:var(--panel); position:sticky; top:0; z-index:5; }
+h1 { font-size:17px; margin:0 8px 0 0; }
+.tagline { flex:1 1 0%; text-align:center; color:var(--mute); font-size:13.5px; }
+.helpbtn { display:inline-flex; align-items:center; gap:5px; border:1px solid var(--acc); color:var(--acc); border-radius:6px; padding:4px 12px; text-decoration:none; font-weight:500; margin-left:auto; }
+.helpbtn:hover { background:var(--acc); color:#fff; }
+main { padding:12px 16px; max-width:1500px; margin:0 auto; }
+.card { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin-bottom:12px; }
+.row { display:flex; flex-wrap:wrap; gap:10px 16px; align-items:center; }
+.grow { flex:1 1 300px; display:flex; align-items:center; gap:6px; }
+.grow input { flex:1; min-width:0; }
+label { color:var(--mute); font-size:12.5px; }
+input, select, button { font:inherit; font-size:13px; }
+input[type=text] { min-width:260px; padding:3px 6px; border:1px solid var(--line); border-radius:6px; }
+select { padding:3px 6px; border:1px solid var(--line); border-radius:6px; background:#fff; }
+button, .filebtn { border:1px solid var(--line); background:#fff; color:var(--ink); border-radius:6px; padding:4px 10px; cursor:pointer; font-size:13px; }
+button:hover, .filebtn:hover { border-color:var(--acc); }
+button.pri { background:var(--acc); color:#fff; border-color:var(--acc); }
+button:disabled { opacity:.45; cursor:default; border-color:var(--line); }
+.muted { color:var(--mute); }
+.ic { width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.15; stroke-linecap:round; stroke-linejoin:round; vertical-align:-3px; }
+.drop { border:2px dashed var(--line); border-radius:8px; padding:32px; text-align:center; color:var(--mute); margin-top:8px; cursor:pointer; }
+.drop.hover { border-color:var(--acc); color:var(--acc); }
+.drop.small { padding:8px; }
+#plotwrap svg { display:block; width:100%; height:auto; border-radius:6px; }
+#msg { padding:14px; background:#f3f4f6; border-radius:6px; margin-top:8px; display:none; }
+#stats { font-size:12.5px; margin-top:6px; }
+#settings summary { cursor:pointer; color:var(--acc); }
+#settings h3 { font-size:13px; margin:12px 0 4px; }
+#settings .row { margin:4px 0; }
+footer { padding:4px 16px 20px; text-align:center; color:var(--mute); font-size:12.5px; }
+footer a { color:var(--acc); }
+@media (max-width:760px) { .tagline { display:none; } input[type=text] { min-width:0; width:100%; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Liegeprofil</h1>
+  <div class="tagline">Plot lying-down episodes per day from cavallo Excel output</div>
+  <a class="helpbtn" href="README.md" target="_blank" rel="noopener">
+    <svg class="ic" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6.5"/><path d="M6.2 6.2a1.9 1.9 0 1 1 2.6 1.75c-.5.2-.8.6-.8 1.1v.45"/><circle cx="8" cy="11.6" r=".35" fill="currentColor"/></svg>Help</a>
+</header>
+
+<main>
+  <section class="card">
+    <div class="row">
+      <b>Data</b>
+      <span class="muted" id="fileinfo">Load an Excel file (.xlsx or .xls). Everything stays in your browser.</span>
+      <label class="filebtn" style="margin-left:auto">Choose file
+        <input id="file" type="file" accept=".xlsx,.xls,.xlsm,.ods" hidden>
+      </label>
+    </div>
+    <div id="drop" class="drop">Drop an Excel file here, or click to choose one.</div>
+  </section>
+
+  <section class="card" id="plotcard" hidden>
+    <div class="row">
+      <label>Register
+        <select id="sheet"></select>
+      </label>
+      <label class="grow">Title
+        <input id="title" type="text">
+      </label>
+      <button id="dlpng" class="pri" title="Download the plot as a PNG image (3× resolution)">Download PNG</button>
+      <button id="dlsvg" title="Download the plot as a vector graphic (SVG)">SVG</button>
+    </div>
+    <div id="msg"></div>
+    <div id="plotwrap"></div>
+    <div id="stats" class="muted"></div>
+  </section>
+
+  <details class="card" id="settings">
+    <summary>Settings</summary>
+    <h3>Plot</h3>
+    <div class="row">
+      <label>Language of the plot
+        <select id="lang"><option value="de">Deutsch</option><option value="en">English</option></select>
+      </label>
+      <label>Bar colour <input id="color" type="color" value="#3f7f87"></label>
+      <label>Minimum bar width <input id="minw" type="number" min="0" max="20" step="1" value="4" style="width:56px"> px</label>
+    </div>
+    <div class="row">
+      <label><input id="showdates" type="checkbox" checked> Show dates next to weekdays</label>
+      <label><input id="shownorec" type="checkbox" checked> Shade times without recording (before start, after end, logger breaks)</label>
+    </div>
+    <p class="muted" style="font-size:12.5px;margin:6px 0 0">Lying episodes are often under a minute, which would be thinner than a pixel on a 24-hour axis. Bars are therefore drawn at least the minimum width; hover a bar to see its exact times.</p>
+  </details>
+</main>
+
+<footer>Liegeprofil <span>v1.0.0</span> · <a href="README.md" target="_blank" rel="noopener">help</a></footer>
+
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+
+// ---------- labels ----------
+const L = {
+  de: {
+    days: ['Sonntag','Montag','Dienstag','Mittwoch','Donnerstag','Freitag','Samstag'],
+    x: 'Uhrzeit', ep: 'Liegeepisode', norec: 'Keine Aufzeichnung',
+    title: (n, name) => `Liegeschlafepisoden während ${n} Tagen${name ? ' – ' + name : ''}`,
+  },
+  en: {
+    days: ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'],
+    x: 'Time of day', ep: 'Lying episode', norec: 'Not recorded',
+    title: (n, name) => `Lying-down episodes over ${n} days${name ? ' – ' + name : ''}`,
+  },
+};
+
+// ---------- state & settings ----------
+const S = { wb: null, base: '', meta: null, titleEdited: false, svg: '' };
+const PREF_KEYS = ['lang', 'color', 'minw', 'showdates', 'shownorec'];
+function loadPrefs() {
+  try {
+    const p = JSON.parse(localStorage.getItem('lyingplot') || '{}');
+    for (const k of PREF_KEYS) if (k in p) { const el = $(k); el.type === 'checkbox' ? el.checked = p[k] : el.value = p[k]; }
+  } catch (e) {}
+}
+function savePrefs() {
+  const p = {};
+  for (const k of PREF_KEYS) { const el = $(k); p[k] = el.type === 'checkbox' ? el.checked : el.value; }
+  try { localStorage.setItem('lyingplot', JSON.stringify(p)); } catch (e) {}
+}
+
+// ---------- time helpers (Excel serial days, treated as local wall-clock time) ----------
+function toSerial(v) {
+  if (v == null || v === '') return NaN;
+  if (typeof v === 'number') return v;
+  if (v instanceof Date) return Date.UTC(v.getFullYear(), v.getMonth(), v.getDate(), v.getHours(), v.getMinutes(), v.getSeconds(), v.getMilliseconds()) / 864e5 + 25569;
+  const s = String(v).trim();
+  let m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[ T](\d{1,2}):(\d{2})(?::(\d{2}(?:\.\d+)?))?)?/);
+  if (m) return Date.UTC(+m[1], m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0)) / 864e5 + 25569 + (+(m[6] || 0)) / 86400;
+  m = s.match(/^(\d{1,2})\.(\d{1,2})\.(\d{4})(?:\s+(\d{1,2}):(\d{2})(?::(\d{2}))?)?/);
+  if (m) return Date.UTC(+m[3], m[2] - 1, +m[1], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)) / 864e5 + 25569;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : NaN;
+}
+const toDate = s => new Date(Math.round((s - 25569) * 864e5));
+const p2 = n => String(n).padStart(2, '0');
+const fmtDay = s => { const d = toDate(s); return `${p2(d.getUTCDate())}.${p2(d.getUTCMonth() + 1)}.`; };
+const fmtTime = s => { const d = toDate(s); return `${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}:${p2(d.getUTCSeconds())}`; };
+const fmtDT = s => { const d = toDate(s); return `${fmtDay(s)}${d.getUTCFullYear()} ${p2(d.getUTCHours())}:${p2(d.getUTCMinutes())}`; };
+function fmtDur(days) {
+  const t = Math.round(days * 86400), h = Math.floor(t / 3600), m = Math.floor(t % 3600 / 60), s = t % 60;
+  return h ? `${h} h ${p2(m)} min` : m ? `${m} min ${p2(s)} s` : `${s} s`;
+}
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// ---------- reading the workbook ----------
+const rowsOf = ws => XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: null, blankrows: false });
+
+function parseSummary(wb) {
+  const name = wb.SheetNames.find(n => /summary|zusammenfassung/i.test(n));
+  const meta = { name: '', first: NaN, last: NaN, breaks: [] };
+  if (!name) return meta;
+  const brk = {};
+  for (const r of rowsOf(wb.Sheets[name])) {
+    const cells = r.filter(c => c != null && c !== '');
+    if (!cells.length) continue;
+    const label = String(cells[0]).trim(), val = cells[cells.length - 1];
+    let m;
+    if ((m = label.match(/lying down phases for\s+(.+)/i))) meta.name = m[1].trim();
+    else if (/^first record/i.test(label)) meta.first = toSerial(val);
+    else if (/^last record/i.test(label)) meta.last = toSerial(val);
+    else if ((m = label.match(/^break\s*(\d+)\s*(start|end)/i))) (brk[m[1]] ||= {})[m[2].toLowerCase()] = toSerial(val);
+  }
+  for (const b of Object.values(brk)) if (b.start < b.end) meta.breaks.push([b.start, b.end]);
+  return meta;
+}
+
+// Returns [{start, end, label}] or null when the sheet holds no episodes in a known layout.
+function extractEpisodes(ws) {
+  const rows = rowsOf(ws);
+  for (let h = 0; h < Math.min(rows.length, 30); h++) {
+    const hdr = rows[h].map(c => (c == null ? '' : String(c).trim().toLowerCase()));
+    const iS = hdr.indexOf('start'), iE = hdr.indexOf('end'), iP = hdr.indexOf('phase');
+    if (iS >= 0 && iE >= 0) {
+      const eps = [];
+      for (const r of rows.slice(h + 1)) {
+        const s = toSerial(r[iS]), e = toSerial(r[iE]);
+        if (Number.isFinite(s) && Number.isFinite(e) && e >= s && s > 1000) eps.push({ start: s, end: e, label: iP >= 0 ? r[iP] : '' });
+      }
+      return eps;
+    }
+    const iT = hdr.indexOf('timestamp');
+    if (iT >= 0 && iP >= 0) { // raw records: one row per sample, grouped by phase
+      const g = new Map();
+      for (const r of rows.slice(h + 1)) {
+        const t = toSerial(r[iT]), p = r[iP];
+        if (!Number.isFinite(t) || p == null) continue;
+        const o = g.get(p);
+        if (o) { o.start = Math.min(o.start, t); o.end = Math.max(o.end, t); } else g.set(p, { start: t, end: t, label: p });
+      }
+      return [...g.values()];
+    }
+  }
+  return null;
+}
+
+// ---------- plotting ----------
+function splitByDay(a, b, out, extra) {
+  let d = Math.floor(a);
+  while (a < b - 1e-12) {
+    const e = Math.min(b, d + 1);
+    out.push(Object.assign({ day: d, a: a - d, b: e - d }, extra));
+    a = e; d++;
+  }
+}
+
+function buildSVG(eps, meta, opt) {
+  const T = L[opt.lang];
+  const allS = eps.map(e => e.start), allE = eps.map(e => e.end);
+  const first = Number.isFinite(meta.first) ? meta.first : Math.min(...allS);
+  const last = Number.isFinite(meta.last) ? meta.last : Math.max(...allE);
+  const d0 = Math.floor(Math.min(first, ...allS)), d1 = Math.floor(Math.max(last, ...allE) - 1e-9);
+  const days = []; for (let d = d0; d <= d1; d++) days.push(d);
+
+  const bars = [], gaps = [];
+  eps.forEach(ep => splitByDay(ep.start, ep.end, bars, { ep }));
+  if (opt.norec) {
+    if (Number.isFinite(meta.first)) splitByDay(d0, meta.first, gaps, {});
+    if (Number.isFinite(meta.last)) splitByDay(meta.last, d1 + 1, gaps, {});
+    meta.breaks.forEach(([a, b]) => splitByDay(a, b, gaps, {}));
+  }
+
+  const W = 1200, ml = opt.dates ? 150 : 110, mr = 36, mt = 58, rowH = 46;
+  const pw = W - ml - mr, ph = days.length * rowH;
+  const legendY = mt + ph + 74, H = legendY + 26;
+  const X = f => ml + f * pw, rowY = i => mt + i * rowH;
+  const font = 'Helvetica, Arial, sans-serif';
+  const o = [];
+  o.push(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" font-family="${font}" fill="#111">`);
+  o.push(`<defs><pattern id="hatch" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="7" height="7" fill="#f3f4f6"/><line x1="0" y1="0" x2="0" y2="7" stroke="#d4d7dc" stroke-width="2.5"/></pattern></defs>`);
+  o.push(`<rect width="${W}" height="${H}" fill="#fff"/>`);
+  o.push(`<text x="${ml + pw / 2}" y="34" text-anchor="middle" font-size="19">${esc(opt.title)}</text>`);
+  // no-recording shading
+  for (const g of gaps) {
+    const i = g.day - d0; if (i < 0 || i >= days.length) continue;
+    o.push(`<rect x="${X(g.a).toFixed(2)}" y="${rowY(i)}" width="${(X(g.b) - X(g.a)).toFixed(2)}" height="${rowH}" fill="url(#hatch)"/>`);
+  }
+  // grid + x ticks
+  for (let h = 0; h <= 24; h += 2) {
+    const x = X(h / 24).toFixed(2);
+    if (h > 0 && h < 24) o.push(`<line x1="${x}" y1="${mt}" x2="${x}" y2="${mt + ph}" stroke="#e9e9e9" stroke-width="1"/>`);
+    o.push(`<line x1="${x}" y1="${mt + ph}" x2="${x}" y2="${mt + ph + 5}" stroke="#111"/>`);
+    o.push(`<text x="${x}" y="${mt + ph + 23}" text-anchor="middle" font-size="14">${p2(h)}:00</text>`);
+  }
+  o.push(`<text x="${ml + pw / 2}" y="${mt + ph + 50}" text-anchor="middle" font-size="15">${esc(T.x)}</text>`);
+  // y labels
+  days.forEach((d, i) => {
+    const y = rowY(i) + rowH / 2, wd = T.days[toDate(d).getUTCDay()];
+    o.push(`<line x1="${ml - 5}" y1="${y}" x2="${ml}" y2="${y}" stroke="#111"/>`);
+    o.push(`<text x="${ml - 10}" y="${y + 5}" text-anchor="end" font-size="14">${esc(wd)}${opt.dates ? ' ' + fmtDay(d) : ''}</text>`);
+  });
+  // bars
+  const bh = rowH * 0.5;
+  for (const b of bars) {
+    const i = b.day - d0;
+    let x = X(b.a), w = X(b.b) - x;
+    if (w < opt.minw) { x -= (opt.minw - w) / 2; w = opt.minw; }
+    x = Math.max(ml, Math.min(x, ml + pw - w));
+    const ep = b.ep, tip = `${ep.label !== '' && ep.label != null ? 'Phase ' + ep.label + ': ' : ''}${fmtDay(ep.start)} ${fmtTime(ep.start)}–${fmtTime(ep.end)} (${fmtDur(ep.end - ep.start)})`;
+    o.push(`<rect x="${x.toFixed(2)}" y="${(rowY(i) + (rowH - bh) / 2).toFixed(2)}" width="${w.toFixed(2)}" height="${bh}" fill="${opt.color}"><title>${esc(tip)}</title></rect>`);
+  }
+  // frame
+  o.push(`<rect x="${ml}" y="${mt}" width="${pw}" height="${ph}" fill="none" stroke="#111" stroke-width="1.2"/>`);
+  // legend
+  const items = [[`fill="${opt.color}"`, T.ep]];
+  if (gaps.length) items.push([`fill="url(#hatch)" stroke="#c9ccd1"`, T.norec]);
+  const itemW = items.map(([, t]) => 24 + t.length * 7.6 + 28);
+  let lx = ml + pw / 2 - itemW.reduce((a, b) => a + b, 0) / 2;
+  items.forEach(([f, t], k) => {
+    o.push(`<rect x="${lx.toFixed(1)}" y="${legendY - 11}" width="18" height="12" ${f}/>`);
+    o.push(`<text x="${(lx + 24).toFixed(1)}" y="${legendY}" font-size="13" fill="#444">${esc(t)}</text>`);
+    lx += itemW[k];
+  });
+  o.push('</svg>');
+  return { svg: o.join(''), days, first, last };
+}
+
+// ---------- UI ----------
+function opts() {
+  return {
+    lang: $('lang').value, color: $('color').value, minw: Math.max(0, +$('minw').value || 0),
+    dates: $('showdates').checked, norec: $('shownorec').checked, title: $('title').value,
+  };
+}
+function nDays(meta, eps) {
+  const a = Number.isFinite(meta.first) ? meta.first : Math.min(...eps.map(e => e.start));
+  const b = Number.isFinite(meta.last) ? meta.last : Math.max(...eps.map(e => e.end));
+  return Math.max(1, Math.round(b - a));
+}
+function defaultTitle(eps) {
+  return L[$('lang').value].title(nDays(S.meta, eps.length ? eps : [{ start: 0, end: 1 }]), S.meta.name);
+}
+function showMsg(t) { $('msg').style.display = t ? 'block' : 'none'; $('msg').textContent = t || ''; }
+
+function render() {
+  if (!S.wb) return;
+  const sheet = $('sheet').value, eps = extractEpisodes(S.wb.Sheets[sheet]);
+  if (!S.titleEdited) $('title').value = defaultTitle(eps || []);
+  $('plotwrap').innerHTML = ''; $('stats').textContent = ''; S.svg = '';
+  $('dlpng').disabled = $('dlsvg').disabled = true;
+  if (!eps) { showMsg(`The register “${sheet}” has no “start”/“end” columns (or “timestamp”/“phase”), so there is nothing to plot. Choose another register.`); return; }
+  if (!eps.length && !Number.isFinite(S.meta.first)) { showMsg(`The register “${sheet}” contains no episodes.`); return; }
+  showMsg(eps.length ? '' : `The register “${sheet}” contains no episodes. The recording period is shown empty.`);
+  const r = buildSVG(eps, S.meta, opts());
+  S.svg = r.svg;
+  $('plotwrap').innerHTML = r.svg;
+  $('dlpng').disabled = $('dlsvg').disabled = false;
+  const tot = eps.reduce((a, e) => a + (e.end - e.start), 0);
+  const parts = [`${eps.length} episode${eps.length === 1 ? '' : 's'}`, `total ${fmtDur(tot)}`];
+  if (Number.isFinite(S.meta.first) && Number.isFinite(S.meta.last)) parts.push(`recording ${fmtDT(S.meta.first)} – ${fmtDT(S.meta.last)}`);
+  if (S.meta.breaks.length) parts.push(`${S.meta.breaks.length} logger break${S.meta.breaks.length === 1 ? '' : 's'}`);
+  $('stats').textContent = parts.join(' · ');
+}
+
+async function loadFile(f) {
+  if (!f) return;
+  if (typeof XLSX === 'undefined') { alert('The Excel reader could not be loaded. Check your internet connection and reload the page.'); return; }
+  try {
+    const wb = XLSX.read(await f.arrayBuffer(), { type: 'array' });
+    S.wb = wb; S.base = f.name.replace(/\.[^.]+$/, ''); S.meta = parseSummary(wb); S.titleEdited = false;
+    if (!S.meta.name) S.meta.name = S.base;
+    const sel = $('sheet'); sel.innerHTML = '';
+    for (const n of wb.SheetNames) sel.add(new Option(n, n));
+    sel.value = wb.SheetNames.find(n => /^y[\s_-]*axis[\s_-]*stat/i.test(n))
+      || wb.SheetNames.find(n => { const e = extractEpisodes(wb.Sheets[n]); return e && e.length; })
+      || wb.SheetNames[0];
+    $('fileinfo').textContent = f.name;
+    $('drop').classList.add('small'); $('drop').textContent = 'Drop another file here, or click to choose one.';
+    $('plotcard').hidden = false;
+    render();
+  } catch (e) {
+    console.error(e);
+    alert(`Could not read “${f.name}”: ${e.message}`);
+  }
+}
+
+function download(blob, name) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+const outName = ext => `${S.base}_${$('sheet').value.replace(/[^\w-]+/g, '-')}.${ext}`;
+
+$('dlsvg').onclick = () => S.svg && download(new Blob([S.svg], { type: 'image/svg+xml' }), outName('svg'));
+$('dlpng').onclick = () => {
+  if (!S.svg) return;
+  const img = new Image(), url = URL.createObjectURL(new Blob([S.svg], { type: 'image/svg+xml' }));
+  img.onload = () => {
+    const k = 3, c = document.createElement('canvas');
+    c.width = img.width * k; c.height = img.height * k;
+    const g = c.getContext('2d'); g.scale(k, k); g.drawImage(img, 0, 0);
+    URL.revokeObjectURL(url);
+    c.toBlob(b => download(b, outName('png')), 'image/png');
+  };
+  img.src = url;
+};
+
+$('file').onchange = e => { loadFile(e.target.files[0]); e.target.value = ''; };
+const drop = $('drop');
+drop.onclick = () => $('file').click();
+drop.ondragover = e => { e.preventDefault(); drop.classList.add('hover'); };
+drop.ondragleave = () => drop.classList.remove('hover');
+drop.ondrop = e => { e.preventDefault(); drop.classList.remove('hover'); loadFile(e.dataTransfer.files[0]); };
+
+$('sheet').onchange = render;
+$('title').oninput = () => { S.titleEdited = true; render(); };
+for (const k of PREF_KEYS) $(k).addEventListener('input', () => { savePrefs(); render(); });
+
+// Help links point to the repository README when hosted on GitHub Pages
+(() => {
+  const m = location.hostname.match(/^([\w-]+)\.github\.io$/), repo = location.pathname.split('/')[1];
+  if (m && repo) document.querySelectorAll('a[href="README.md"]').forEach(a => a.href = `https://github.com/${m[1]}/${repo}/blob/gh-pages/README.md`);
+})();
+loadPrefs();
+</script>
+</body>
+</html>
